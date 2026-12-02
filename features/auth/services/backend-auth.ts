@@ -24,7 +24,7 @@ export async function authorizeWithBackend(
   let response: Response;
 
   try {
-    response = await fetch(`${backendUrl.replace(/\/+$/, "")}/Login/`, {
+    response = await fetch(`${backendUrl.replace(/\/+$/, "")}/login/`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${accessToken}`,
