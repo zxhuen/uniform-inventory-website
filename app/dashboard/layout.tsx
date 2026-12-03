@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import {
-  authorizeWithBackend,
   BackendAuthorizationError,
+  loadDashboardWithBackend,
   type BackendUser,
 } from "@/features/auth/services/backend-auth";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -65,7 +65,7 @@ async function ProtectedDashboard({
   let backendError: BackendAuthorizationError | null = null;
 
   try {
-    profile = await authorizeWithBackend(accessToken);
+    profile = await loadDashboardWithBackend(accessToken);
   } catch (error) {
     if (error instanceof BackendAuthorizationError) {
       backendError = error;

@@ -32,9 +32,11 @@ function isBackendUser(value: unknown): value is BackendUser {
   );
 }
 
-export async function authorizeWithBackend(
+async function requestBackend(
+  path: string,
+  method: "GET" | "POST",
   accessToken: string,
-): Promise<BackendUser> {
+): Promise<Response> {
   const backendUrl = process.env.BACKEND_URL;
 
   if (!backendUrl) {
@@ -44,14 +46,17 @@ export async function authorizeWithBackend(
   let response: Response;
 
   try {
-    response = await fetch(`${backendUrl.replace(/\/+$/, "")}/login/`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
+    response = await fetch(
+      `${backendUrl.replace(/\/+$/, "")}${path}`,
+      {
+        method,
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+        cache: "no-store",
+        signal: AbortSignal.timeout(10_000),
       },
-      cache: "no-store",
-      signal: AbortSignal.timeout(10_000),
-    });
+    );
   } catch {
     throw new BackendAuthorizationError("unavailable");
   }
@@ -67,6 +72,24 @@ export async function authorizeWithBackend(
   if (!response.ok) {
     throw new BackendAuthorizationError("rejected");
   }
+
+  return response;
+}
+
+export async function authorizeWithBackend(
+  accessToken: string,
+): Promise<void> {
+  await requestBackend("/login/", "POST", accessToken);
+}
+
+export async function loadDashboardWithBackend(
+  accessToken: string,
+): Promise<BackendUser> {
+  const response = await requestBackend(
+    "/dashboard/load-dashboard",
+    "GET",
+    accessToken,
+  );
 
   let user: unknown;
 
