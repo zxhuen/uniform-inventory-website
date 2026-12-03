@@ -1,7 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { useDashboardProfile } from "./dashboard-profile-provider";
 
 const navigationItems = [
   { label: "Dashboard", href: "/dashboard", icon: "dashboard" },
@@ -108,6 +111,36 @@ function Brand() {
 
 export default function DashboardPage() {
   const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
+  const router = useRouter();
+  const { display_name: displayName, avatar_url: avatarUrl } =
+    useDashboardProfile();
+
+  async function handleLogout() {
+    if (isLoggingOut) return;
+
+    setIsLoggingOut(true);
+    setLogoutError("");
+
+    try {
+      const response = await fetch("/auth/logout", { method: "POST" });
+
+      if (!response.ok) {
+        setLogoutError("We couldn’t log you out. Please try again.");
+        setIsLoggingOut(false);
+        return;
+      }
+
+      router.replace("/login");
+      router.refresh();
+    } catch {
+      setLogoutError("We couldn’t log you out. Please try again.");
+      setIsLoggingOut(false);
+    }
+  }
 
   return (
     <div className="flex min-h-screen bg-white">
@@ -187,30 +220,121 @@ export default function DashboardPage() {
             </p>
           </div>
 
-          <div className="ml-4 flex shrink-0 items-center gap-2.5">
-            <span className="hidden text-[13px] text-[#6E6E73] sm:inline">
-              Your account
+          <div className="relative ml-4 flex shrink-0 items-center gap-2.5">
+            <span className="max-w-36 truncate text-[13px] text-[#6E6E73] sm:max-w-52">
+              {displayName}
             </span>
-            <span
-              aria-label="Account avatar placeholder"
-              role="img"
-              className="flex size-8 items-center justify-center rounded-full border border-[#E8E8ED] bg-[#F5F5F7] text-[#6E6E73]"
+            <button
+              type="button"
+              aria-label="Open account menu"
+              aria-haspopup="menu"
+              aria-expanded={accountMenuOpen}
+              onClick={() => setAccountMenuOpen((open) => !open)}
+              className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#E8E8ED] bg-[#F5F5F7] text-[#6E6E73] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D1D1F]"
             >
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                className="size-[17px]"
+              {avatarUrl ? (
+                <Image
+                  src={avatarUrl}
+                  alt=""
+                  width={32}
+                  height={32}
+                  unoptimized
+                  className="size-full object-cover"
+                />
+              ) : (
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  className="size-[17px]"
+                >
+                  <circle cx="12" cy="8" r="3" />
+                  <path d="M5.5 20a6.5 6.5 0 0 1 13 0" />
+                </svg>
+              )}
+            </button>
+
+            {accountMenuOpen && (
+              <div
+                role="menu"
+                aria-label="Account options"
+                className="absolute right-0 top-full z-20 mt-2 w-40 rounded-lg border border-[#E8E8ED] bg-white p-1.5 shadow-lg"
               >
-                <circle cx="12" cy="8" r="3" />
-                <path d="M5.5 20a6.5 6.5 0 0 1 13 0" />
-              </svg>
-            </span>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setAccountMenuOpen(false);
+                    setLogoutError("");
+                    setLogoutDialogOpen(true);
+                  }}
+                  className="w-full rounded-md px-3 py-2 text-left text-[13px] text-[#1D1D1F] transition-colors hover:bg-[#F5F5F7] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#1D1D1F]"
+                >
+                  Log out
+                </button>
+              </div>
+            )}
           </div>
         </header>
+
+        {logoutDialogOpen && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-6"
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && !isLoggingOut) {
+                setLogoutDialogOpen(false);
+              }
+            }}
+          >
+            <div
+              role="alertdialog"
+              aria-modal="true"
+              aria-labelledby="logout-dialog-title"
+              aria-describedby="logout-dialog-description"
+              className="w-full max-w-sm rounded-xl border border-[#E8E8ED] bg-white p-6 shadow-xl"
+            >
+              <h2
+                id="logout-dialog-title"
+                className="text-base font-medium text-[#1D1D1F]"
+              >
+                Log out?
+              </h2>
+              <p
+                id="logout-dialog-description"
+                className="mt-2 text-sm leading-6 text-[#6E6E73]"
+              >
+                Are you sure you want to log out of your account?
+              </p>
+              {logoutError && (
+                <p role="alert" className="mt-3 text-sm text-red-600">
+                  {logoutError}
+                </p>
+              )}
+              <div className="mt-6 flex justify-end gap-2">
+                <button
+                  type="button"
+                  autoFocus
+                  disabled={isLoggingOut}
+                  onClick={() => setLogoutDialogOpen(false)}
+                  className="h-9 rounded-lg border border-[#D2D2D7] px-3 text-[13px] font-medium text-[#1D1D1F] transition-colors hover:bg-[#F5F5F7] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D1D1F] disabled:opacity-60"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={isLoggingOut}
+                  onClick={handleLogout}
+                  className="h-9 rounded-lg bg-[#1D1D1F] px-3 text-[13px] font-medium text-white transition-colors hover:bg-[#3A3A3C] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D1D1F] disabled:cursor-wait disabled:opacity-60"
+                >
+                  {isLoggingOut ? "Logging out…" : "Log out"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         <main className="flex-1 px-6 py-10 sm:px-8 sm:py-12">
           <div>

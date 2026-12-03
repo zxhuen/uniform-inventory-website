@@ -5,6 +5,12 @@ export type BackendAuthFailure =
   | "rejected"
   | "configuration";
 
+export type BackendUser = {
+  email: string;
+  display_name: string;
+  avatar_url: string | null;
+};
+
 export class BackendAuthorizationError extends Error {
   constructor(readonly reason: BackendAuthFailure) {
     super(reason);
@@ -12,9 +18,23 @@ export class BackendAuthorizationError extends Error {
   }
 }
 
+function isBackendUser(value: unknown): value is BackendUser {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+
+  const user = value as Record<string, unknown>;
+
+  return (
+    typeof user.email === "string" &&
+    typeof user.display_name === "string" &&
+    (typeof user.avatar_url === "string" || user.avatar_url === null)
+  );
+}
+
 export async function authorizeWithBackend(
   accessToken: string,
-): Promise<void> {
+): Promise<BackendUser> {
   const backendUrl = process.env.BACKEND_URL;
 
   if (!backendUrl) {
@@ -47,4 +67,18 @@ export async function authorizeWithBackend(
   if (!response.ok) {
     throw new BackendAuthorizationError("rejected");
   }
+
+  let user: unknown;
+
+  try {
+    user = await response.json();
+  } catch {
+    throw new BackendAuthorizationError("rejected");
+  }
+
+  if (!isBackendUser(user)) {
+    throw new BackendAuthorizationError("rejected");
+  }
+
+  return user;
 }

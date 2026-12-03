@@ -3,8 +3,10 @@ import { redirect } from "next/navigation";
 import {
   authorizeWithBackend,
   BackendAuthorizationError,
+  type BackendUser,
 } from "@/features/auth/services/backend-auth";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { DashboardProfileProvider } from "./dashboard-profile-provider";
 
 export const metadata: Metadata = {
   title: "Dashboard | Uniform Inventory",
@@ -58,10 +60,12 @@ async function ProtectedDashboard({
     redirect("/login?error=session");
   }
 
+  let profile: BackendUser | null = null;
+
   let backendError: BackendAuthorizationError | null = null;
 
   try {
-    await authorizeWithBackend(accessToken);
+    profile = await authorizeWithBackend(accessToken);
   } catch (error) {
     if (error instanceof BackendAuthorizationError) {
       backendError = error;
@@ -85,5 +89,13 @@ async function ProtectedDashboard({
     }
   }
 
-  return children;
+  if (!profile) {
+    redirect("/login?error=backend_error");
+  }
+
+  return (
+    <DashboardProfileProvider profile={profile}>
+      {children}
+    </DashboardProfileProvider>
+  );
 }
