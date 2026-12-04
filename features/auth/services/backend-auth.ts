@@ -11,6 +11,17 @@ export type BackendUser = {
   avatar_url: string | null;
 };
 
+export type BackendCategory = {
+  id: number;
+  name: string;
+  description: string | null;
+};
+
+export type CreateCategoryInput = {
+  name: string;
+  description: string | null;
+};
+
 export class BackendAuthorizationError extends Error {
   constructor(readonly reason: BackendAuthFailure) {
     super(reason);
@@ -104,4 +115,77 @@ export async function loadDashboardWithBackend(
   }
 
   return user;
+}
+
+function isBackendCategory(value: unknown): value is BackendCategory {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+
+  const category = value as Record<string, unknown>;
+
+  return (
+    typeof category.id === "number" &&
+    Number.isInteger(category.id) &&
+    typeof category.name === "string" &&
+    (typeof category.description === "string" ||
+      category.description === null)
+  );
+}
+
+export async function createCategoryWithBackend(
+  accessToken: string,
+  input: CreateCategoryInput,
+): Promise<BackendCategory> {
+  const backendUrl = process.env.BACKEND_URL;
+
+  if (!backendUrl) {
+    throw new BackendAuthorizationError("configuration");
+  }
+
+  let response: Response;
+
+  try {
+    response = await fetch(
+      `${backendUrl.replace(/\/+$/, "")}/categories/add-category`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(input),
+        cache: "no-store",
+        signal: AbortSignal.timeout(10_000),
+      },
+    );
+  } catch {
+    throw new BackendAuthorizationError("unavailable");
+  }
+
+  if (response.status === 401) {
+    throw new BackendAuthorizationError("unauthorized");
+  }
+
+  if (response.status === 403) {
+    throw new BackendAuthorizationError("forbidden");
+  }
+
+  if (!response.ok) {
+    throw new BackendAuthorizationError("rejected");
+  }
+
+  let category: unknown;
+
+  try {
+    category = await response.json();
+  } catch {
+    throw new BackendAuthorizationError("rejected");
+  }
+
+  if (!isBackendCategory(category)) {
+    throw new BackendAuthorizationError("rejected");
+  }
+
+  return category;
 }
