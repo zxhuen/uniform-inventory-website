@@ -1,7 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import {
+  BackendCategoryConflictError,
   BackendAuthorizationError,
   createCategoryWithBackend,
+  loadCategoriesWithBackend,
 } from "@/features/auth/services/backend-auth";
 import { createSupabaseRouteClient } from "@/lib/supabase/server";
 
@@ -29,6 +31,66 @@ function getErrorStatus(reason: BackendAuthorizationError["reason"]) {
       return 500;
     case "rejected":
       return 502;
+  }
+}
+
+export async function GET() {
+  let supabase: Awaited<ReturnType<typeof createSupabaseRouteClient>>;
+
+  try {
+    supabase = await createSupabaseRouteClient();
+  } catch {
+    return NextResponse.json(
+      { error: "Authentication is not configured." },
+      { status: 500 },
+    );
+  }
+
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser();
+
+  if (userError || !user) {
+    return NextResponse.json(
+      { error: "Sign in to view categories." },
+      { status: 401 },
+    );
+  }
+
+  const {
+    data: { session },
+    error: sessionError,
+  } = await supabase.auth.getSession();
+
+  if (sessionError || !session?.access_token) {
+    return NextResponse.json(
+      { error: "Your session has expired." },
+      { status: 401 },
+    );
+  }
+
+  try {
+    const categories = await loadCategoriesWithBackend(session.access_token);
+
+    return NextResponse.json(categories, {
+      headers: { "Cache-Control": "no-store" },
+    });
+  } catch (error) {
+    if (error instanceof BackendAuthorizationError) {
+      return NextResponse.json(
+        { error: "Categories could not be loaded." },
+        {
+          status: getErrorStatus(error.reason),
+          headers: { "Cache-Control": "no-store" },
+        },
+      );
+    }
+
+    return NextResponse.json(
+      { error: "Categories could not be loaded." },
+      { status: 500, headers: { "Cache-Control": "no-store" } },
+    );
   }
 }
 
@@ -105,6 +167,13 @@ export async function POST(request: NextRequest) {
       headers: { "Cache-Control": "no-store" },
     });
   } catch (error) {
+    if (error instanceof BackendCategoryConflictError) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: 409, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
     if (error instanceof BackendAuthorizationError) {
       const status = getErrorStatus(error.reason);
       return NextResponse.json(

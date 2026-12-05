@@ -10,6 +10,7 @@ const navigationItems = [
   { label: "Dashboard", href: "/dashboard", icon: "dashboard" },
   { label: "Inventory", href: "/inventory", icon: "inventory" },
   { label: "Products", href: "/products", icon: "products" },
+  { label: "Categories", href: "/categories", icon: "inventory" },
   { label: "Stock Orders", href: "/stock-orders", icon: "orders" },
   { label: "Sales / Releases", href: "/sales", icon: "sales" },
   { label: "Settings", href: "/settings", icon: "settings" },

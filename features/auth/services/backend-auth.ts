@@ -29,6 +29,13 @@ export class BackendAuthorizationError extends Error {
   }
 }
 
+export class BackendCategoryConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "BackendCategoryConflictError";
+  }
+}
+
 function isBackendUser(value: unknown): value is BackendUser {
   if (typeof value !== "object" || value === null) {
     return false;
@@ -133,6 +140,26 @@ function isBackendCategory(value: unknown): value is BackendCategory {
   );
 }
 
+export async function loadCategoriesWithBackend(
+  accessToken: string,
+): Promise<BackendCategory[]> {
+  const response = await requestBackend("/categories", "GET", accessToken);
+
+  let categories: unknown;
+
+  try {
+    categories = await response.json();
+  } catch {
+    throw new BackendAuthorizationError("rejected");
+  }
+
+  if (!Array.isArray(categories) || !categories.every(isBackendCategory)) {
+    throw new BackendAuthorizationError("rejected");
+  }
+
+  return categories;
+}
+
 export async function createCategoryWithBackend(
   accessToken: string,
   input: CreateCategoryInput,
@@ -169,6 +196,26 @@ export async function createCategoryWithBackend(
 
   if (response.status === 403) {
     throw new BackendAuthorizationError("forbidden");
+  }
+
+  if (response.status === 409) {
+    let message = "A category with this name already exists.";
+
+    try {
+      const body: unknown = await response.json();
+      if (
+        typeof body === "object" &&
+        body !== null &&
+        "detail" in body &&
+        typeof body.detail === "string"
+      ) {
+        message = body.detail;
+      }
+    } catch {
+      // Keep the endpoint's standard conflict message when its body is invalid.
+    }
+
+    throw new BackendCategoryConflictError(message);
   }
 
   if (!response.ok) {
