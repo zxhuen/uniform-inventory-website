@@ -31,6 +31,12 @@ export default function CategoriesPage() {
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
   const [isSavingCategory, setIsSavingCategory] = useState(false);
   const [formError, setFormError] = useState("");
+  const [deletingCategoryId, setDeletingCategoryId] = useState<string | null>(
+    null,
+  );
+  const [categoryPendingDeletion, setCategoryPendingDeletion] =
+    useState<Category | null>(null);
+  const [categoryActionError, setCategoryActionError] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -283,6 +289,70 @@ export default function CategoriesPage() {
     }
   }
 
+  async function deleteCategory(category: Category) {
+    if (deletingCategoryId) return;
+
+    setCategoryActionError("");
+    setDeletingCategoryId(category.id);
+
+    try {
+      const response = await fetch(
+        `/api/categories/${encodeURIComponent(category.id)}`,
+        { method: "DELETE" },
+      );
+
+      let result: unknown;
+      try {
+        result = await response.json();
+      } catch {
+        setCategoryActionError(
+          "The category service returned an invalid response.",
+        );
+        return;
+      }
+
+      if (!response.ok) {
+        if (response.status === 401) {
+          router.replace("/login?error=session");
+          router.refresh();
+          return;
+        }
+
+        const message =
+          typeof result === "object" &&
+          result !== null &&
+          "error" in result &&
+          typeof result.error === "string"
+            ? result.error
+            : "The category could not be deleted. Please try again.";
+        setCategoryActionError(message);
+        return;
+      }
+
+      if (
+        typeof result !== "object" ||
+        result === null ||
+        !("detail" in result) ||
+        typeof result.detail !== "string"
+      ) {
+        setCategoryActionError(
+          "The category service returned an invalid response.",
+        );
+        return;
+      }
+
+      setCategories((current) =>
+        current.filter(({ id }) => id !== category.id),
+      );
+    } catch {
+      setCategoryActionError(
+        "Unable to reach the category service. Please try again.",
+      );
+    } finally {
+      setDeletingCategoryId(null);
+    }
+  }
+
   return (
     <div className="flex min-h-screen bg-[#F8F8F9] text-[#1D1D1F]">
       <aside className="hidden w-60 shrink-0 border-r border-[#E8E8ED] bg-white px-4 py-6 md:flex md:flex-col">
@@ -355,6 +425,12 @@ export default function CategoriesPage() {
               </p>
             )}
 
+            {categoryActionError && (
+              <p role="alert" className="mb-4 text-sm text-red-600">
+                {categoryActionError}
+              </p>
+            )}
+
             {isLoadingCategories ? (
               <div className="rounded-xl border border-[#E8E8ED] bg-white px-6 py-16 text-center text-sm text-[#86868B]">
                 Loading categories…
@@ -392,12 +468,17 @@ export default function CategoriesPage() {
                         </button>
                         <button
                           type="button"
-                          disabled
+                          disabled={deletingCategoryId !== null}
                           aria-label={`Delete ${category.name}`}
-                          title="Deleting is not available yet"
-                          className="rounded-lg border border-red-200 px-3 py-2 text-xs font-medium text-red-700 opacity-60"
+                          onClick={() => {
+                            setCategoryActionError("");
+                            setCategoryPendingDeletion(category);
+                          }}
+                          className="rounded-lg border border-red-200 px-3 py-2 text-xs font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
                         >
-                          Delete
+                          {deletingCategoryId === category.id
+                            ? "Deleting…"
+                            : "Delete"}
                         </button>
                       </div>
                     </div>
@@ -413,6 +494,66 @@ export default function CategoriesPage() {
           </section>
         </div>
       </main>
+
+      {categoryPendingDeletion && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1D1D1F]/30 p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              setCategoryPendingDeletion(null);
+            }
+          }}
+        >
+          <section
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="delete-category-title"
+            aria-describedby="delete-category-description"
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-[0_24px_80px_rgba(0,0,0,0.16)] sm:p-8"
+          >
+            <p className="text-xs font-medium uppercase tracking-[0.1em] text-red-700">
+              Confirm deactivation
+            </p>
+            <h2
+              id="delete-category-title"
+              className="mt-2 text-xl font-semibold tracking-[-0.03em]"
+            >
+              Deactivate this category?
+            </h2>
+            <p
+              id="delete-category-description"
+              className="mt-3 text-sm leading-6 text-[#6E6E73]"
+            >
+              Are you sure you want to deactivate{" "}
+              <span className="font-medium text-[#1D1D1F]">
+                {categoryPendingDeletion.name}
+              </span>
+              ?
+            </p>
+            <div className="mt-7 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setCategoryPendingDeletion(null)}
+                className="h-10 rounded-lg border border-[#D2D2D7] px-4 text-[13px] font-medium"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingCategoryId !== null}
+                onClick={() => {
+                  const category = categoryPendingDeletion;
+                  setCategoryPendingDeletion(null);
+                  void deleteCategory(category);
+                }}
+                className="h-10 rounded-lg bg-red-700 px-4 text-[13px] font-medium text-white hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                Deactivate category
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
 
       {formOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#1D1D1F]/30 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget && !isSavingCategory) setFormOpen(false); }}>

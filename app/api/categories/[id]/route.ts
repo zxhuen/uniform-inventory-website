@@ -2,9 +2,11 @@ import { NextResponse, type NextRequest } from "next/server";
 import {
   BackendAuthorizationError,
   BackendCategoryConflictError,
+  BackendCategoryDeactivationServerError,
   BackendCategoryNotFoundError,
   BackendCategoryServerError,
   BackendCategoryValidationError,
+  deactivateCategoryWithBackend,
   updateCategoryWithBackend,
   type UpdateCategoryInput,
 } from "@/features/auth/services/backend-auth";
@@ -172,6 +174,97 @@ export async function PUT(
 
     return NextResponse.json(
       { error: "The category could not be updated." },
+      { status: 500, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+}
+
+export async function DELETE(
+  _request: NextRequest,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const { id: idParam } = await params;
+  const id = Number(idParam);
+
+  if (!/^\d+$/.test(idParam) || !Number.isSafeInteger(id) || id < 1) {
+    return NextResponse.json(
+      { error: "The category ID is invalid." },
+      { status: 422 },
+    );
+  }
+
+  let supabase: Awaited<ReturnType<typeof createSupabaseRouteClient>>;
+
+  try {
+    supabase = await createSupabaseRouteClient();
+  } catch {
+    return NextResponse.json(
+      { error: "Authentication is not configured." },
+      { status: 500 },
+    );
+  }
+
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser();
+
+  if (userError || !user) {
+    return NextResponse.json(
+      { error: "Sign in to delete categories." },
+      { status: 401 },
+    );
+  }
+
+  const {
+    data: { session },
+    error: sessionError,
+  } = await supabase.auth.getSession();
+
+  if (sessionError || !session?.access_token) {
+    return NextResponse.json(
+      { error: "Your session has expired." },
+      { status: 401 },
+    );
+  }
+
+  try {
+    const detail = await deactivateCategoryWithBackend(
+      session.access_token,
+      id,
+    );
+
+    return NextResponse.json(
+      { detail },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  } catch (error) {
+    if (error instanceof BackendCategoryNotFoundError) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: 404, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
+    if (error instanceof BackendCategoryDeactivationServerError) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: 500, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
+    if (error instanceof BackendAuthorizationError) {
+      return NextResponse.json(
+        { error: "The category could not be deleted." },
+        {
+          status: getErrorStatus(error.reason),
+          headers: { "Cache-Control": "no-store" },
+        },
+      );
+    }
+
+    return NextResponse.json(
+      { error: "The category could not be deleted." },
       { status: 500, headers: { "Cache-Control": "no-store" } },
     );
   }

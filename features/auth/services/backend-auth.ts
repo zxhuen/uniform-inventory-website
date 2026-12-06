@@ -62,6 +62,13 @@ export class BackendCategoryServerError extends Error {
   }
 }
 
+export class BackendCategoryDeactivationServerError extends Error {
+  constructor() {
+    super("Unable to deactivate category.");
+    this.name = "BackendCategoryDeactivationServerError";
+  }
+}
+
 function isBackendUser(value: unknown): value is BackendUser {
   if (typeof value !== "object" || value === null) {
     return false;
@@ -342,6 +349,76 @@ export async function updateCategoryWithBackend(
   }
 
   return category;
+}
+
+export async function deactivateCategoryWithBackend(
+  accessToken: string,
+  id: number,
+): Promise<string> {
+  const backendUrl = process.env.BACKEND_URL;
+
+  if (!backendUrl) {
+    throw new BackendAuthorizationError("configuration");
+  }
+
+  let response: Response;
+
+  try {
+    response = await fetch(
+      `${backendUrl.replace(/\/+$/, "")}/categories/delete-category/${id}`,
+      {
+        method: "DELETE",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+        cache: "no-store",
+        signal: AbortSignal.timeout(10_000),
+      },
+    );
+  } catch {
+    throw new BackendAuthorizationError("unavailable");
+  }
+
+  if (response.status === 401) {
+    throw new BackendAuthorizationError("unauthorized");
+  }
+
+  if (response.status === 403) {
+    throw new BackendAuthorizationError("forbidden");
+  }
+
+  if (response.status === 404) {
+    throw new BackendCategoryNotFoundError(
+      await getCategoryErrorDetail(response, "The category could not be found."),
+    );
+  }
+
+  if (response.status === 500) {
+    throw new BackendCategoryDeactivationServerError();
+  }
+
+  if (!response.ok) {
+    throw new BackendAuthorizationError("rejected");
+  }
+
+  let result: unknown;
+
+  try {
+    result = await response.json();
+  } catch {
+    throw new BackendAuthorizationError("rejected");
+  }
+
+  if (
+    typeof result !== "object" ||
+    result === null ||
+    !("detail" in result) ||
+    typeof result.detail !== "string"
+  ) {
+    throw new BackendAuthorizationError("rejected");
+  }
+
+  return result.detail;
 }
 
 async function getCategoryErrorDetail(
