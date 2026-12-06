@@ -28,7 +28,8 @@ export default function CategoriesPage() {
   const [categoryName, setCategoryName] = useState("");
   const [categoryDescription, setCategoryDescription] = useState("");
   const [formOpen, setFormOpen] = useState(false);
-  const [isAddingCategory, setIsAddingCategory] = useState(false);
+  const [editingCategory, setEditingCategory] = useState<Category | null>(null);
+  const [isSavingCategory, setIsSavingCategory] = useState(false);
   const [formError, setFormError] = useState("");
 
   useEffect(() => {
@@ -119,7 +120,7 @@ export default function CategoriesPage() {
     const name = categoryName.trim();
     const description = categoryDescription.trim();
 
-    if (!name || isAddingCategory) return;
+    if (!name || isSavingCategory) return;
 
     if (description && description.split(/\s+/).length > 100) {
       setFormError("Category descriptions can contain at most 100 words.");
@@ -127,7 +128,7 @@ export default function CategoriesPage() {
     }
 
     setFormError("");
-    setIsAddingCategory(true);
+    setIsSavingCategory(true);
 
     try {
       const response = await fetch("/api/categories", {
@@ -189,7 +190,96 @@ export default function CategoriesPage() {
     } catch {
       setFormError("Unable to reach the category service. Please try again.");
     } finally {
-      setIsAddingCategory(false);
+      setIsSavingCategory(false);
+    }
+  }
+
+  async function editCategory(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = categoryName.trim();
+    const description = categoryDescription.trim();
+
+    if (!editingCategory || !name || isSavingCategory) return;
+
+    if (description && description.split(/\s+/).length > 100) {
+      setFormError("Category descriptions can contain at most 100 words.");
+      return;
+    }
+
+    setFormError("");
+    setIsSavingCategory(true);
+
+    try {
+      const response = await fetch(
+        `/api/categories/${encodeURIComponent(editingCategory.id)}`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name, description: description || null }),
+        },
+      );
+
+      let result: unknown;
+      try {
+        result = await response.json();
+      } catch {
+        setFormError("The category service returned an invalid response.");
+        return;
+      }
+
+      if (!response.ok) {
+        if (response.status === 401) {
+          router.replace("/login?error=session");
+          router.refresh();
+          return;
+        }
+
+        const message =
+          typeof result === "object" &&
+          result !== null &&
+          "error" in result &&
+          typeof result.error === "string"
+            ? result.error
+            : "The category could not be updated. Please try again.";
+        setFormError(message);
+        return;
+      }
+
+      if (
+        typeof result !== "object" ||
+        result === null ||
+        !("id" in result) ||
+        typeof result.id !== "number" ||
+        !Number.isInteger(result.id) ||
+        result.id !== Number(editingCategory.id) ||
+        !("name" in result) ||
+        typeof result.name !== "string" ||
+        !("description" in result) ||
+        (typeof result.description !== "string" && result.description !== null)
+      ) {
+        setFormError("The category service returned an invalid category.");
+        return;
+      }
+
+      const updatedCategory: Category = {
+        id: String(result.id),
+        name: result.name,
+        description: result.description,
+      };
+
+      setCategories((current) =>
+        current.map((category) =>
+          category.id === updatedCategory.id ? updatedCategory : category,
+        ),
+      );
+      setEditingCategory(null);
+      setCategoryName("");
+      setCategoryDescription("");
+      setFormOpen(false);
+    } catch {
+      setFormError("Unable to reach the category service. Please try again.");
+    } finally {
+      setIsSavingCategory(false);
     }
   }
 
@@ -237,7 +327,13 @@ export default function CategoriesPage() {
             </div>
             <button
               type="button"
-              onClick={() => { setFormOpen(true); setFormError(""); }}
+              onClick={() => {
+                setEditingCategory(null);
+                setCategoryName("");
+                setCategoryDescription("");
+                setFormOpen(true);
+                setFormError("");
+              }}
               className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-[#1D1D1F] px-4 text-sm font-medium text-white hover:bg-[#3A3A3C]"
             >
               <span aria-hidden="true" className="text-lg leading-none">+</span>
@@ -282,10 +378,15 @@ export default function CategoriesPage() {
                       <div className="flex shrink-0 items-center gap-2">
                         <button
                           type="button"
-                          disabled
                           aria-label={`Edit ${category.name}`}
-                          title="Editing is not available yet"
-                          className="rounded-lg border border-[#D2D2D7] px-3 py-2 text-xs font-medium text-[#6E6E73] opacity-60"
+                          onClick={() => {
+                            setEditingCategory(category);
+                            setCategoryName(category.name);
+                            setCategoryDescription(category.description ?? "");
+                            setFormOpen(true);
+                            setFormError("");
+                          }}
+                          className="rounded-lg border border-[#D2D2D7] px-3 py-2 text-xs font-medium text-[#6E6E73] hover:bg-[#F5F5F7]"
                         >
                           Edit
                         </button>
@@ -314,15 +415,15 @@ export default function CategoriesPage() {
       </main>
 
       {formOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#1D1D1F]/30 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget && !isAddingCategory) setFormOpen(false); }}>
-          <form onSubmit={addCategory} role="dialog" aria-modal="true" aria-labelledby="category-dialog-title" className="my-auto w-full max-w-lg rounded-2xl bg-white p-6 shadow-[0_24px_80px_rgba(0,0,0,0.16)] sm:p-8">
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#1D1D1F]/30 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget && !isSavingCategory) setFormOpen(false); }}>
+          <form onSubmit={editingCategory ? editCategory : addCategory} role="dialog" aria-modal="true" aria-labelledby="category-dialog-title" className="my-auto w-full max-w-lg rounded-2xl bg-white p-6 shadow-[0_24px_80px_rgba(0,0,0,0.16)] sm:p-8">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="text-xs font-medium uppercase tracking-[0.1em] text-[#86868B]">Catalog</p>
-                <h2 id="category-dialog-title" className="mt-2 text-xl font-semibold tracking-[-0.03em]">Add a category</h2>
-                <p className="mt-2 text-sm leading-6 text-[#6E6E73]">Give your category a name. You can add products later.</p>
+                <h2 id="category-dialog-title" className="mt-2 text-xl font-semibold tracking-[-0.03em]">{editingCategory ? "Edit category" : "Add a category"}</h2>
+                <p className="mt-2 text-sm leading-6 text-[#6E6E73]">{editingCategory ? "Update the category name or description." : "Give your category a name. You can add products later."}</p>
               </div>
-              <button type="button" aria-label="Close dialog" disabled={isAddingCategory} onClick={() => setFormOpen(false)} className="rounded-md p-1.5 text-[#86868B] hover:bg-[#F5F5F7] disabled:opacity-50">×</button>
+              <button type="button" aria-label="Close dialog" disabled={isSavingCategory} onClick={() => setFormOpen(false)} className="rounded-md p-1.5 text-[#86868B] hover:bg-[#F5F5F7] disabled:opacity-50">×</button>
             </div>
 
             <label htmlFor="category-name" className="mt-6 block text-[13px] font-medium">Category name <span className="text-red-600">*</span></label>
@@ -334,9 +435,9 @@ export default function CategoriesPage() {
             {formError && <p role="alert" className="mt-3 text-sm text-red-600">{formError}</p>}
 
             <div className="mt-7 flex justify-end gap-2">
-              <button type="button" disabled={isAddingCategory} onClick={() => setFormOpen(false)} className="h-10 rounded-lg border border-[#D2D2D7] px-4 text-[13px] font-medium">Cancel</button>
-              <button type="submit" disabled={!categoryName.trim() || isAddingCategory} className="h-10 rounded-lg bg-[#1D1D1F] px-4 text-[13px] font-medium text-white disabled:cursor-not-allowed disabled:opacity-50">
-                {isAddingCategory ? "Adding…" : "Add category"}
+              <button type="button" disabled={isSavingCategory} onClick={() => setFormOpen(false)} className="h-10 rounded-lg border border-[#D2D2D7] px-4 text-[13px] font-medium">Cancel</button>
+              <button type="submit" disabled={!categoryName.trim() || isSavingCategory} className="h-10 rounded-lg bg-[#1D1D1F] px-4 text-[13px] font-medium text-white disabled:cursor-not-allowed disabled:opacity-50">
+                {isSavingCategory ? (editingCategory ? "Saving…" : "Adding…") : editingCategory ? "Save changes" : "Add category"}
               </button>
             </div>
           </form>

@@ -22,6 +22,11 @@ export type CreateCategoryInput = {
   description: string | null;
 };
 
+export type UpdateCategoryInput = {
+  name?: string;
+  description?: string | null;
+};
+
 export class BackendAuthorizationError extends Error {
   constructor(readonly reason: BackendAuthFailure) {
     super(reason);
@@ -33,6 +38,27 @@ export class BackendCategoryConflictError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "BackendCategoryConflictError";
+  }
+}
+
+export class BackendCategoryNotFoundError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "BackendCategoryNotFoundError";
+  }
+}
+
+export class BackendCategoryValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "BackendCategoryValidationError";
+  }
+}
+
+export class BackendCategoryServerError extends Error {
+  constructor() {
+    super("Unable to update category.");
+    this.name = "BackendCategoryServerError";
   }
 }
 
@@ -235,4 +261,106 @@ export async function createCategoryWithBackend(
   }
 
   return category;
+}
+
+export async function updateCategoryWithBackend(
+  accessToken: string,
+  id: number,
+  input: UpdateCategoryInput,
+): Promise<BackendCategory> {
+  const backendUrl = process.env.BACKEND_URL;
+
+  if (!backendUrl) {
+    throw new BackendAuthorizationError("configuration");
+  }
+
+  let response: Response;
+
+  try {
+    response = await fetch(
+      `${backendUrl.replace(/\/+$/, "")}/categories/edit-category/${id}`,
+      {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(input),
+        cache: "no-store",
+        signal: AbortSignal.timeout(10_000),
+      },
+    );
+  } catch {
+    throw new BackendAuthorizationError("unavailable");
+  }
+
+  if (response.status === 401) {
+    throw new BackendAuthorizationError("unauthorized");
+  }
+
+  if (response.status === 403) {
+    throw new BackendAuthorizationError("forbidden");
+  }
+
+  if (response.status === 404) {
+    throw new BackendCategoryNotFoundError("The category could not be found.");
+  }
+
+  if (response.status === 409) {
+    throw new BackendCategoryConflictError(
+      await getCategoryErrorDetail(
+        response,
+        "A category with this name already exists.",
+      ),
+    );
+  }
+
+  if (response.status === 422) {
+    throw new BackendCategoryValidationError(
+      await getCategoryErrorDetail(response, "The category details are invalid."),
+    );
+  }
+
+  if (response.status === 500) {
+    throw new BackendCategoryServerError();
+  }
+
+  if (!response.ok) {
+    throw new BackendAuthorizationError("rejected");
+  }
+
+  let category: unknown;
+
+  try {
+    category = await response.json();
+  } catch {
+    throw new BackendAuthorizationError("rejected");
+  }
+
+  if (!isBackendCategory(category)) {
+    throw new BackendAuthorizationError("rejected");
+  }
+
+  return category;
+}
+
+async function getCategoryErrorDetail(
+  response: Response,
+  fallback: string,
+): Promise<string> {
+  try {
+    const body: unknown = await response.json();
+    if (
+      typeof body === "object" &&
+      body !== null &&
+      "detail" in body &&
+      typeof body.detail === "string"
+    ) {
+      return body.detail;
+    }
+  } catch {
+    // Keep the fallback when the endpoint's error body is invalid.
+  }
+
+  return fallback;
 }
