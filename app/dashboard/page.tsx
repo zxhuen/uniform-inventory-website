@@ -11,6 +11,8 @@ const navigationItems = [
   { label: "Inventory", href: "/inventory", icon: "inventory" },
   { label: "Products", href: "/products", icon: "products" },
   { label: "Categories", href: "/categories", icon: "inventory" },
+  { label: "Courses", href: "/courses", icon: "courses" },
+  { label: "Sizes", href: "/sizes", icon: "sizes" },
   { label: "Stock Orders", href: "/stock-orders", icon: "orders" },
   { label: "Sales / Releases", href: "/sales", icon: "sales" },
   { label: "Settings", href: "/settings", icon: "settings" },
@@ -38,6 +40,18 @@ function NavigationIcon({ name }: { name: IconName }) {
       <>
         <path d="M20.2 13.2 13 20.4a1.8 1.8 0 0 1-2.55 0L3.6 13.55a1.8 1.8 0 0 1 0-2.55l7.2-7.2H18a2 2 0 0 1 2 2v7.4Z" />
         <circle cx="15.5" cy="8.5" r="1" />
+      </>
+    ),
+    courses: (
+      <>
+        <path d="M4.5 5.25h15v13.5h-15z" />
+        <path d="M8 9h8m-8 3h8m-8 3h5" />
+      </>
+    ),
+    sizes: (
+      <>
+        <path d="M4 7h16M4 12h16M4 17h16" />
+        <path d="M8 5v4m4 1v4m4 1v4" />
       </>
     ),
     orders: (
