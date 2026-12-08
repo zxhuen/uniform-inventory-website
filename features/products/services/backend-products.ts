@@ -39,6 +39,15 @@ export type BackendProductFormOptions = {
   courses: BackendProductCourse[];
 };
 
+export type BackendProductPriceHistory = {
+  id: number;
+  product_id: number;
+  price: string | number;
+  effective_from: string;
+  effective_until: string | null;
+  created_at: string;
+};
+
 export type ProductInput = {
   category_id: number;
   course_id: number | null;
@@ -117,6 +126,23 @@ function isBackendProductFormOptions(
         typeof course.name === "string" &&
         typeof course.is_active === "boolean",
     )
+  );
+}
+
+function isBackendProductPriceHistory(
+  value: unknown,
+): value is BackendProductPriceHistory {
+  return (
+    isRecord(value) &&
+    typeof value.id === "number" &&
+    Number.isInteger(value.id) &&
+    typeof value.product_id === "number" &&
+    Number.isInteger(value.product_id) &&
+    (typeof value.price === "string" || typeof value.price === "number") &&
+    typeof value.effective_from === "string" &&
+    (typeof value.effective_until === "string" ||
+      value.effective_until === null) &&
+    typeof value.created_at === "string"
   );
 }
 
@@ -242,6 +268,32 @@ export async function loadProductFormOptionsWithBackend(
     throw new BackendAuthorizationError("rejected");
   }
   return options;
+}
+
+export async function loadProductPriceHistoryWithBackend(
+  accessToken: string,
+  productId: number,
+): Promise<BackendProductPriceHistory[]> {
+  const response = await requestProductBackend(
+    `/products/${productId}/price-history`,
+    "GET",
+    accessToken,
+  );
+  if (!response.ok) {
+    throw await parseProductError(
+      response,
+      "Product price history could not be loaded.",
+    );
+  }
+
+  const history = await parseJson(response);
+  if (
+    !Array.isArray(history) ||
+    !history.every(isBackendProductPriceHistory)
+  ) {
+    throw new BackendAuthorizationError("rejected");
+  }
+  return history;
 }
 
 export async function createProductWithBackend(

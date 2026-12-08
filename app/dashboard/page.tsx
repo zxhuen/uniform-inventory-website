@@ -9,13 +9,13 @@ import { useDashboardProfile } from "./dashboard-profile-provider";
 const navigationItems = [
   { label: "Dashboard", href: "/dashboard", icon: "dashboard" },
   { label: "Inventory", href: "/inventory", icon: "inventory" },
+  { label: "Inventory Logs", href: "/inventory-logs", icon: "inventory" },
   { label: "Products", href: "/products", icon: "products" },
   { label: "Categories", href: "/categories", icon: "inventory" },
   { label: "Courses", href: "/courses", icon: "courses" },
   { label: "Sizes", href: "/sizes", icon: "sizes" },
   { label: "Stock Orders", href: "/stock-orders", icon: "orders" },
   { label: "Sales / Releases", href: "/sales", icon: "sales" },
-  { label: "Settings", href: "/settings", icon: "settings" },
 ] as const;
 
 type IconName = (typeof navigationItems)[number]["icon"];
@@ -63,12 +63,6 @@ function NavigationIcon({ name }: { name: IconName }) {
       <>
         <path d="M6 3.75h9l3 3v13.5H6z" />
         <path d="M14.75 3.75v3.5h3.5M9 12h6m-6 3.5h6" />
-      </>
-    ),
-    settings: (
-      <>
-        <path d="M12 8.75a3.25 3.25 0 1 0 0 6.5 3.25 3.25 0 0 0 0-6.5Z" />
-        <path d="m19.4 15 .1.1 1.3 1-1.5 2.6-1.6-.6a8 8 0 0 1-1.8 1l-.3 1.7h-3l-.3-1.7a8 8 0 0 1-1.8-1l-1.6.6-1.5-2.6 1.3-1a7 7 0 0 1 0-2l-1.3-1 1.5-2.6 1.6.6a8 8 0 0 1 1.8-1l.3-1.7h3l.3 1.7a8 8 0 0 1 1.8 1l1.6-.6 1.5 2.6-1.3 1a7 7 0 0 1-.1 2Z" />
       </>
     ),
   };

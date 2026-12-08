@@ -24,6 +24,15 @@ type ProductFormOptions = {
   courses: { id: number; code: string; name: string; is_active: boolean }[];
 };
 
+type ProductPriceHistory = {
+  id: number;
+  product_id: number;
+  price: string | number;
+  effective_from: string;
+  effective_until: string | null;
+  created_at: string;
+};
+
 type ProductFormValues = {
   category_id: string;
   course_id: string;
@@ -37,13 +46,13 @@ type ProductFormValues = {
 const navigationItems = [
   { label: "Dashboard", href: "/dashboard" },
   { label: "Inventory", href: "/inventory" },
+  { label: "Inventory Logs", href: "/inventory-logs" },
   { label: "Products", href: "/products" },
   { label: "Categories", href: "/categories" },
   { label: "Courses", href: "/courses" },
   { label: "Sizes", href: "/sizes" },
   { label: "Stock Orders", href: "/stock-orders" },
   { label: "Sales / Releases", href: "/sales" },
-  { label: "Settings", href: "/settings" },
 ] as const;
 
 const emptyForm: ProductFormValues = {
@@ -74,6 +83,30 @@ function isProduct(value: unknown): value is Product {
       typeof value.unit_price === "string") &&
     typeof value.is_active === "boolean"
   );
+}
+
+function isProductPriceHistory(value: unknown): value is ProductPriceHistory {
+  return (
+    isRecord(value) &&
+    typeof value.id === "number" &&
+    typeof value.product_id === "number" &&
+    (typeof value.price === "number" || typeof value.price === "string") &&
+    typeof value.effective_from === "string" &&
+    (typeof value.effective_until === "string" ||
+      value.effective_until === null) &&
+    typeof value.created_at === "string"
+  );
+}
+
+function formatHistoryDate(value: string | null) {
+  if (!value) return "Present";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? value
+    : new Intl.DateTimeFormat("en-PH", {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(date);
 }
 
 function isProductFormOptions(value: unknown): value is ProductFormOptions {
@@ -146,6 +179,10 @@ export default function ProductsPage() {
   );
   const [deactivatingId, setDeactivatingId] = useState<number | null>(null);
   const [actionError, setActionError] = useState("");
+  const [historyProduct, setHistoryProduct] = useState<Product | null>(null);
+  const [priceHistory, setPriceHistory] = useState<ProductPriceHistory[]>([]);
+  const [isLoadingHistory, setIsLoadingHistory] = useState(false);
+  const [historyError, setHistoryError] = useState("");
 
   const loadProducts = useCallback(async (signal?: AbortSignal) => {
     setLoadError("");
@@ -260,6 +297,51 @@ export default function ProductsPage() {
     });
     setFormError("");
     setFormOpen(true);
+  }
+
+  async function viewPriceHistory(product: Product) {
+    setHistoryProduct(product);
+    setPriceHistory([]);
+    setHistoryError("");
+    setIsLoadingHistory(true);
+
+    try {
+      const response = await fetch(
+        `/api/products/${encodeURIComponent(String(product.id))}/price-history`,
+      );
+      let result: unknown;
+      try {
+        result = await response.json();
+      } catch {
+        setHistoryError("The product service returned an invalid response.");
+        return;
+      }
+
+      if (response.status === 401) {
+        router.replace("/login?error=session");
+        router.refresh();
+        return;
+      }
+      if (!response.ok) {
+        setHistoryError(
+          getErrorMessage(
+            result,
+            "Price history could not be loaded. Please try again.",
+          ),
+        );
+        return;
+      }
+      if (!Array.isArray(result) || !result.every(isProductPriceHistory)) {
+        setHistoryError("The product service returned invalid price history.");
+        return;
+      }
+
+      setPriceHistory(result);
+    } catch {
+      setHistoryError("Unable to reach the product service. Please try again.");
+    } finally {
+      setIsLoadingHistory(false);
+    }
   }
 
   async function saveProduct(event: FormEvent<HTMLFormElement>) {
@@ -566,7 +648,14 @@ export default function ProductsPage() {
                       return (
                         <tr key={product.id} className="hover:bg-[#FAFAFB]">
                           <td className="px-5 py-4">
-                            <p className="font-medium">{product.name}</p>
+                            <button
+                              type="button"
+                              onClick={() => void viewPriceHistory(product)}
+                              className="text-left font-medium underline decoration-[#D2D2D7] underline-offset-4 hover:decoration-current focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D1D1F]"
+                              aria-label={`View price history for ${product.name}`}
+                            >
+                              {product.name}
+                            </button>
                             <p className="mt-1 max-w-xs truncate text-xs text-[#86868B]">
                               {[product.gender, product.description]
                                 .filter(Boolean)
@@ -862,6 +951,108 @@ export default function ProductsPage() {
                   ? "Deactivating…"
                   : "Deactivate product"}
               </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {historyProduct && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-[#1D1D1F]/35 p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              setHistoryProduct(null);
+            }
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="price-history-title"
+            className="my-auto max-h-[90vh] w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-[0_24px_80px_rgba(0,0,0,0.16)]"
+          >
+            <header className="flex items-start justify-between gap-4 border-b border-[#E8E8ED] px-6 py-5 sm:px-8">
+              <div>
+                <p className="text-xs font-medium uppercase tracking-[0.12em] text-[#86868B]">
+                  Product pricing
+                </p>
+                <h2
+                  id="price-history-title"
+                  className="mt-1 text-xl font-semibold tracking-tight"
+                >
+                  {historyProduct.name}
+                </h2>
+                <p className="mt-1 text-sm text-[#6E6E73]">
+                  Price history · Product #{historyProduct.id}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHistoryProduct(null)}
+                aria-label="Close price history"
+                className="flex size-9 shrink-0 items-center justify-center rounded-lg text-[#6E6E73] hover:bg-[#F5F5F7]"
+              >
+                ×
+              </button>
+            </header>
+
+            <div className="max-h-[calc(90vh-180px)] overflow-y-auto px-6 py-5 sm:px-8">
+              {isLoadingHistory ? (
+                <p className="py-12 text-center text-sm text-[#86868B]">
+                  Loading price history…
+                </p>
+              ) : historyError ? (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-[#F2C6C6] bg-[#FFF6F6] p-4 text-sm text-[#8A2525]"
+                >
+                  <p>{historyError}</p>
+                  <button
+                    type="button"
+                    onClick={() => void viewPriceHistory(historyProduct)}
+                    className="mt-3 font-medium underline underline-offset-2"
+                  >
+                    Try again
+                  </button>
+                </div>
+              ) : priceHistory.length === 0 ? (
+                <div className="py-12 text-center">
+                  <h3 className="text-sm font-medium">No price history found</h3>
+                  <p className="mt-1 text-sm text-[#86868B]">
+                    There are no recorded price changes for this product.
+                  </p>
+                </div>
+              ) : (
+                <ol className="space-y-3">
+                  {priceHistory.map((entry) => (
+                    <li
+                      key={entry.id}
+                      className="rounded-xl border border-[#E8E8ED] p-4 sm:p-5"
+                    >
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                        <div>
+                          <p className="text-xs font-medium uppercase tracking-wide text-[#86868B]">
+                            Effective period
+                          </p>
+                          <p className="mt-1 text-sm font-medium">
+                            {formatHistoryDate(entry.effective_from)}
+                          </p>
+                          <p className="mt-1 text-sm text-[#6E6E73]">
+                            through {formatHistoryDate(entry.effective_until)}
+                          </p>
+                        </div>
+                        <p className="text-xl font-semibold tabular-nums">
+                          ₱{Number(entry.price).toFixed(2)}
+                        </p>
+                      </div>
+                      <div className="mt-4 border-t border-[#E8E8ED] pt-3 text-xs text-[#86868B]">
+                        Price record #{entry.id} · Recorded{" "}
+                        {formatHistoryDate(entry.created_at)}
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              )}
             </div>
           </section>
         </div>

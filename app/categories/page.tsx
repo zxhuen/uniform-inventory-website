@@ -13,13 +13,13 @@ type Category = {
 const navigationItems = [
   { label: "Dashboard", href: "/dashboard" },
   { label: "Inventory", href: "/inventory" },
+  { label: "Inventory Logs", href: "/inventory-logs" },
   { label: "Products", href: "/products" },
   { label: "Categories", href: "/categories" },
   { label: "Courses", href: "/courses" },
   { label: "Sizes", href: "/sizes" },
   { label: "Stock Orders", href: "/stock-orders" },
   { label: "Sales / Releases", href: "/sales" },
-  { label: "Settings", href: "/settings" },
 ] as const;
 
 export default function CategoriesPage() {
