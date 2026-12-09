@@ -201,6 +201,10 @@ export default function StockOrdersPage() {
   const [nextDraftKey, setNextDraftKey] = useState(2);
   const [formError, setFormError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+  const [pendingDeactivation, setPendingDeactivation] =
+    useState<StockOrder | null>(null);
+  const [deactivatingId, setDeactivatingId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState("");
 
   const loadData = useCallback(async (signal?: AbortSignal) => {
     setLoadError("");
@@ -365,6 +369,48 @@ export default function StockOrdersPage() {
       setFormError("Unable to reach the stock order service. Please try again.");
     } finally {
       setIsSaving(false);
+    }
+  }
+
+  async function deactivateOrder() {
+    if (!pendingDeactivation || deactivatingId !== null) return;
+    const order = pendingDeactivation;
+    setActionError("");
+    setDeactivatingId(order.id);
+    try {
+      const response = await fetch(
+        `/api/stock-orders/${encodeURIComponent(order.id)}`,
+        { method: "DELETE" },
+      );
+      let result: unknown;
+      try {
+        result = await response.json();
+      } catch {
+        setActionError("The stock order service returned an invalid response.");
+        return;
+      }
+      if (response.status === 401) {
+        router.replace("/login?error=session");
+        router.refresh();
+        return;
+      }
+      if (!response.ok) {
+        setActionError(
+          getErrorMessage(result, "The stock order could not be deactivated."),
+        );
+        return;
+      }
+      if (!isRecord(result) || typeof result.detail !== "string") {
+        setActionError("The stock order service returned an invalid response.");
+        return;
+      }
+
+      setOrders((current) => current.filter(({ id }) => id !== order.id));
+      setPendingDeactivation(null);
+    } catch {
+      setActionError("Unable to reach the stock order service. Please try again.");
+    } finally {
+      setDeactivatingId(null);
     }
   }
 
@@ -720,6 +766,18 @@ export default function StockOrdersPage() {
                             </tbody>
                           </table>
                         </div>
+                        <div className="mt-4 flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActionError("");
+                              setPendingDeactivation(order);
+                            }}
+                            className="min-h-10 rounded-lg border border-[#E5B8B8] px-4 text-sm font-medium text-[#9A3030] hover:bg-[#FCE8E8]"
+                          >
+                            Deactivate order
+                          </button>
+                        </div>
                       </div>
                     </details>
                   );
@@ -729,6 +787,55 @@ export default function StockOrdersPage() {
           </section>
         </div>
       </main>
+      {pendingDeactivation && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1D1D1F]/35 p-4">
+          <section
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="deactivate-order-title"
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-[0_24px_80px_rgba(0,0,0,0.16)]"
+          >
+            <h2 id="deactivate-order-title" className="text-lg font-semibold">
+              Deactivate stock order?
+            </h2>
+            <p className="mt-2 text-sm leading-6 text-[#6E6E73]">
+              Order{" "}
+              <span className="font-medium text-[#1D1D1F]">
+                {displayReference(pendingDeactivation.reference_number)}
+              </span>{" "}
+              will be deactivated and removed from the active order list.
+            </p>
+            {actionError && (
+              <p
+                role="alert"
+                className="mt-4 rounded-lg border border-[#F2C6C6] bg-[#FFF6F6] p-3 text-sm text-[#8A2525]"
+              >
+                {actionError}
+              </p>
+            )}
+            <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                onClick={() => setPendingDeactivation(null)}
+                disabled={deactivatingId !== null}
+                className="min-h-10 rounded-lg border border-[#D2D2D7] px-4 text-sm font-medium hover:bg-[#F8F8F9] disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void deactivateOrder()}
+                disabled={deactivatingId !== null}
+                className="min-h-10 rounded-lg bg-[#9A3030] px-4 text-sm font-medium text-white hover:bg-[#7E2525] disabled:opacity-60"
+              >
+                {deactivatingId === pendingDeactivation.id
+                  ? "Deactivating…"
+                  : "Deactivate order"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

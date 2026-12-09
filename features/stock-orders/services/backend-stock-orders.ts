@@ -181,7 +181,7 @@ function isStockOrderCreateResponse(value: unknown): value is Omit<
 
 async function requestStockOrderBackend(
   path: string,
-  method: "GET" | "POST",
+  method: "GET" | "POST" | "DELETE",
   accessToken: string,
   body?: { items: StockOrderItemInput[] },
 ): Promise<Response> {
@@ -305,4 +305,27 @@ export async function createStockOrderWithBackend(
     throw new BackendAuthorizationError("rejected");
   }
   return order;
+}
+
+export async function deactivateStockOrderWithBackend(
+  accessToken: string,
+  id: string,
+): Promise<string> {
+  const response = await requestStockOrderBackend(
+    `/stock-orders/${encodeURIComponent(id)}`,
+    "DELETE",
+    accessToken,
+  );
+  if (!response.ok) {
+    throw await parseStockOrderError(
+      response,
+      "Stock order could not be deactivated.",
+    );
+  }
+
+  const result = await parseJson(response);
+  if (!isRecord(result) || typeof result.detail !== "string") {
+    throw new BackendAuthorizationError("rejected");
+  }
+  return result.detail;
 }
