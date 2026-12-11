@@ -25,6 +25,25 @@ export type BackendStockOrderItem = {
   created_at: string;
 };
 
+export type BackendStockReceiptItem = {
+  id: number;
+  stock_receipt_id: string;
+  stock_order_item_id: number;
+  received_quantity: number;
+  created_at: string;
+};
+
+export type BackendStockReceipt = {
+  id: string;
+  stock_order_id: string;
+  reference_number: string | null;
+  received_by: string;
+  received_at: string;
+  notes: string | null;
+  created_at: string;
+  items: BackendStockReceiptItem[];
+};
+
 export type BackendStockOrderProduct = {
   id: number;
   category_id: number;
@@ -44,13 +63,23 @@ export type BackendStockOrder = {
   status: string;
   ordered_at: string;
   updated_at: string;
-  items: (BackendStockOrderItem & { product: BackendStockOrderProduct })[];
+  items: (BackendStockOrderItem & {
+    received_quantity: number;
+    remaining_quantity: number;
+    product: BackendStockOrderProduct;
+  })[];
+  receipts: BackendStockReceipt[];
 };
 
 export type StockOrderItemInput = {
   product_id: number;
   ordered_quantity: number;
   unit_cost: string;
+};
+
+export type StockOrderReceiveInput = {
+  items: { stock_order_item_id: number; received_quantity: number }[];
+  notes?: string | null;
 };
 
 export class BackendStockOrderError extends Error {
@@ -129,7 +158,41 @@ function isStockOrderItem(
     Number.isInteger(value.ordered_quantity) &&
     isDecimal(value.unit_cost) &&
     typeof value.created_at === "string" &&
+    typeof value.received_quantity === "number" &&
+    Number.isInteger(value.received_quantity) &&
+    typeof value.remaining_quantity === "number" &&
+    Number.isInteger(value.remaining_quantity) &&
     isStockOrderProduct(value.product)
+  );
+}
+
+function isStockReceiptItem(value: unknown): value is BackendStockReceiptItem {
+  return (
+    isRecord(value) &&
+    typeof value.id === "number" &&
+    Number.isInteger(value.id) &&
+    typeof value.stock_receipt_id === "string" &&
+    typeof value.stock_order_item_id === "number" &&
+    Number.isInteger(value.stock_order_item_id) &&
+    typeof value.received_quantity === "number" &&
+    Number.isInteger(value.received_quantity) &&
+    typeof value.created_at === "string"
+  );
+}
+
+function isStockReceipt(value: unknown): value is BackendStockReceipt {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    typeof value.stock_order_id === "string" &&
+    (typeof value.reference_number === "string" ||
+      value.reference_number === null) &&
+    typeof value.received_by === "string" &&
+    typeof value.received_at === "string" &&
+    (typeof value.notes === "string" || value.notes === null) &&
+    typeof value.created_at === "string" &&
+    Array.isArray(value.items) &&
+    value.items.every(isStockReceiptItem)
   );
 }
 
@@ -143,7 +206,9 @@ function isStockOrder(value: unknown): value is BackendStockOrder {
     typeof value.ordered_at === "string" &&
     typeof value.updated_at === "string" &&
     Array.isArray(value.items) &&
-    value.items.every(isStockOrderItem)
+    value.items.every(isStockOrderItem) &&
+    Array.isArray(value.receipts) &&
+    value.receipts.every(isStockReceipt)
   );
 }
 
@@ -164,7 +229,7 @@ function isStockOrderItemResponse(value: unknown): value is BackendStockOrderIte
 
 function isStockOrderCreateResponse(value: unknown): value is Omit<
   BackendStockOrder,
-  "items"
+  "items" | "receipts"
 > & { items: BackendStockOrderItem[] } {
   return (
     isRecord(value) &&
@@ -183,7 +248,8 @@ async function requestStockOrderBackend(
   path: string,
   method: "GET" | "POST" | "DELETE",
   accessToken: string,
-  body?: { items: StockOrderItemInput[] },
+  body?: unknown,
+  idempotencyKey?: string,
 ): Promise<Response> {
   const backendUrl = process.env.BACKEND_URL;
   if (!backendUrl) throw new BackendAuthorizationError("configuration");
@@ -194,9 +260,10 @@ async function requestStockOrderBackend(
       method,
       headers: {
         Authorization: `Bearer ${accessToken}`,
-        ...(body ? { "Content-Type": "application/json" } : {}),
+        ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+        ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
       },
-      ...(body ? { body: JSON.stringify(body) } : {}),
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       cache: "no-store",
       signal: AbortSignal.timeout(10_000),
     });
@@ -289,7 +356,11 @@ export async function loadStockOrdersWithBackend(
 export async function createStockOrderWithBackend(
   accessToken: string,
   input: { items: StockOrderItemInput[] },
-): Promise<Omit<BackendStockOrder, "items"> & { items: BackendStockOrderItem[] }> {
+): Promise<
+  Omit<BackendStockOrder, "items" | "receipts"> & {
+    items: BackendStockOrderItem[];
+  }
+> {
   const response = await requestStockOrderBackend(
     "/stock-orders/add-stock-order",
     "POST",
@@ -305,6 +376,56 @@ export async function createStockOrderWithBackend(
     throw new BackendAuthorizationError("rejected");
   }
   return order;
+}
+
+export async function loadStockOrderReceiptsWithBackend(
+  accessToken: string,
+  id: string,
+): Promise<BackendStockReceipt[]> {
+  const response = await requestStockOrderBackend(
+    `/stock-orders/${encodeURIComponent(id)}/receipts`,
+    "GET",
+    accessToken,
+  );
+  if (!response.ok) {
+    throw await parseStockOrderError(
+      response,
+      "Stock-order receipts could not be loaded.",
+    );
+  }
+
+  const receipts = await parseJson(response);
+  if (!Array.isArray(receipts) || !receipts.every(isStockReceipt)) {
+    throw new BackendAuthorizationError("rejected");
+  }
+  return receipts;
+}
+
+export async function receiveStockOrderItemsWithBackend(
+  accessToken: string,
+  id: string,
+  input: StockOrderReceiveInput,
+  idempotencyKey: string,
+): Promise<BackendStockReceipt> {
+  const response = await requestStockOrderBackend(
+    `/stock-orders/${encodeURIComponent(id)}/receipts`,
+    "POST",
+    accessToken,
+    input,
+    idempotencyKey,
+  );
+  if (!response.ok) {
+    throw await parseStockOrderError(
+      response,
+      "Stock order could not be received.",
+    );
+  }
+
+  const receipt = await parseJson(response);
+  if (!isStockReceipt(receipt)) {
+    throw new BackendAuthorizationError("rejected");
+  }
+  return receipt;
 }
 
 export async function deactivateStockOrderWithBackend(

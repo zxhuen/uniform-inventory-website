@@ -75,3 +75,49 @@ export function isStockOrderInput(
     return true;
   });
 }
+
+export function isStockOrderReceiveInput(
+  value: unknown,
+): value is {
+  items: { stock_order_item_id: number; received_quantity: number }[];
+  notes?: string | null;
+} {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    Array.isArray(value) ||
+    !("items" in value) ||
+    !Array.isArray(value.items) ||
+    value.items.length === 0 ||
+    !Object.keys(value).every((key) => ["items", "notes"].includes(key)) ||
+    ("notes" in value &&
+      typeof value.notes !== "string" &&
+      value.notes !== null)
+  ) {
+    return false;
+  }
+
+  const itemIds = new Set<number>();
+  return value.items.every((item) => {
+    if (
+      typeof item !== "object" ||
+      item === null ||
+      Array.isArray(item) ||
+      Object.keys(item).length !== 2 ||
+      !("stock_order_item_id" in item) ||
+      !("received_quantity" in item) ||
+      typeof item.stock_order_item_id !== "number" ||
+      !Number.isSafeInteger(item.stock_order_item_id) ||
+      item.stock_order_item_id <= 0 ||
+      typeof item.received_quantity !== "number" ||
+      !Number.isSafeInteger(item.received_quantity) ||
+      item.received_quantity <= 0 ||
+      itemIds.has(item.stock_order_item_id)
+    ) {
+      return false;
+    }
+
+    itemIds.add(item.stock_order_item_id);
+    return true;
+  });
+}

@@ -33,9 +33,30 @@ type StockOrderItem = {
   stock_order_id: string;
   product_id: number;
   ordered_quantity: number;
+  received_quantity: number;
+  remaining_quantity: number;
   unit_cost: string | number;
   created_at: string;
   product: StockOrderProduct;
+};
+
+type StockReceiptItem = {
+  id: number;
+  stock_receipt_id: string;
+  stock_order_item_id: number;
+  received_quantity: number;
+  created_at: string;
+};
+
+type StockReceipt = {
+  id: string;
+  stock_order_id: string;
+  reference_number: string | null;
+  received_by: string;
+  received_at: string;
+  notes: string | null;
+  created_at: string;
+  items: StockReceiptItem[];
 };
 
 type StockOrder = {
@@ -46,6 +67,7 @@ type StockOrder = {
   ordered_at: string;
   updated_at: string;
   items: StockOrderItem[];
+  receipts: StockReceipt[];
 };
 
 type DraftItem = {
@@ -123,9 +145,43 @@ function isStockOrderItem(value: unknown): value is StockOrderItem {
     Number.isInteger(value.product_id) &&
     typeof value.ordered_quantity === "number" &&
     Number.isInteger(value.ordered_quantity) &&
+    typeof value.received_quantity === "number" &&
+    Number.isInteger(value.received_quantity) &&
+    typeof value.remaining_quantity === "number" &&
+    Number.isInteger(value.remaining_quantity) &&
     isDecimal(value.unit_cost) &&
     typeof value.created_at === "string" &&
     isStockOrderProduct(value.product)
+  );
+}
+
+function isStockReceiptItem(value: unknown): value is StockReceiptItem {
+  return (
+    isRecord(value) &&
+    typeof value.id === "number" &&
+    Number.isInteger(value.id) &&
+    typeof value.stock_receipt_id === "string" &&
+    typeof value.stock_order_item_id === "number" &&
+    Number.isInteger(value.stock_order_item_id) &&
+    typeof value.received_quantity === "number" &&
+    Number.isInteger(value.received_quantity) &&
+    typeof value.created_at === "string"
+  );
+}
+
+function isStockReceipt(value: unknown): value is StockReceipt {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    typeof value.stock_order_id === "string" &&
+    (typeof value.reference_number === "string" ||
+      value.reference_number === null) &&
+    typeof value.received_by === "string" &&
+    typeof value.received_at === "string" &&
+    (typeof value.notes === "string" || value.notes === null) &&
+    typeof value.created_at === "string" &&
+    Array.isArray(value.items) &&
+    value.items.every(isStockReceiptItem)
   );
 }
 
@@ -139,7 +195,9 @@ function isStockOrder(value: unknown): value is StockOrder {
     typeof value.ordered_at === "string" &&
     typeof value.updated_at === "string" &&
     Array.isArray(value.items) &&
-    value.items.every(isStockOrderItem)
+    value.items.every(isStockOrderItem) &&
+    Array.isArray(value.receipts) &&
+    value.receipts.every(isStockReceipt)
   );
 }
 
@@ -205,6 +263,14 @@ export default function StockOrdersPage() {
     useState<StockOrder | null>(null);
   const [deactivatingId, setDeactivatingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState("");
+  const [receivingOrder, setReceivingOrder] = useState<StockOrder | null>(null);
+  const [receiptQuantities, setReceiptQuantities] = useState<
+    Record<number, string>
+  >({});
+  const [receiptNotes, setReceiptNotes] = useState("");
+  const [receiptIdempotencyKey, setReceiptIdempotencyKey] = useState("");
+  const [receiptError, setReceiptError] = useState("");
+  const [isReceiving, setIsReceiving] = useState(false);
 
   const loadData = useCallback(async (signal?: AbortSignal) => {
     setLoadError("");
@@ -307,6 +373,93 @@ export default function StockOrdersPage() {
     setNextDraftKey((current) => current + 1);
     setFormError("");
     setFormOpen(true);
+  }
+
+  function openReceiveForm(order: StockOrder) {
+    setReceiptQuantities({});
+    setReceiptNotes("");
+    setReceiptError("");
+    setReceiptIdempotencyKey(crypto.randomUUID());
+    setReceivingOrder(order);
+  }
+
+  async function receiveOrderItems(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!receivingOrder || isReceiving) return;
+
+    const items = Object.entries(receiptQuantities)
+      .filter(([, quantity]) => quantity.trim() !== "")
+      .map(([itemId, quantity]) => ({
+        stock_order_item_id: Number(itemId),
+        received_quantity: Number(quantity),
+      }));
+    if (
+      items.length === 0 ||
+      items.some(
+        ({ stock_order_item_id, received_quantity }) =>
+          !Number.isSafeInteger(stock_order_item_id) ||
+          !Number.isSafeInteger(received_quantity) ||
+          received_quantity <= 0 ||
+          received_quantity >
+            (receivingOrder.items.find(({ id }) => id === stock_order_item_id)
+              ?.remaining_quantity ?? 0),
+      )
+    ) {
+      setReceiptError(
+        "Enter a positive quantity no greater than the remaining quantity for at least one item.",
+      );
+      return;
+    }
+
+    setReceiptError("");
+    setIsReceiving(true);
+    try {
+      const response = await fetch(
+        `/api/stock-orders/${encodeURIComponent(receivingOrder.id)}/receipts`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Idempotency-Key": receiptIdempotencyKey,
+          },
+          body: JSON.stringify({
+            items,
+            notes: receiptNotes.trim() || null,
+          }),
+        },
+      );
+
+      let result: unknown;
+      try {
+        result = await response.json();
+      } catch {
+        setReceiptError("The stock order service returned an invalid response.");
+        return;
+      }
+      if (response.status === 401) {
+        router.replace("/login?error=session");
+        router.refresh();
+        return;
+      }
+      if (!response.ok) {
+        setReceiptError(
+          getErrorMessage(result, "The stock order could not be received."),
+        );
+        return;
+      }
+      if (!isStockReceipt(result)) {
+        setReceiptError("The stock order service returned invalid receipt data.");
+        return;
+      }
+
+      setReceivingOrder(null);
+      setIsLoading(true);
+      await loadData();
+    } catch {
+      setReceiptError("Unable to reach the stock order service. Please try again.");
+    } finally {
+      setIsReceiving(false);
+    }
   }
 
   async function createOrder(event: FormEvent<HTMLFormElement>) {
@@ -732,11 +885,13 @@ export default function StockOrdersPage() {
                           <p>Last updated: {formatDate(order.updated_at)}</p>
                         </div>
                         <div className="overflow-x-auto rounded-lg border border-[#E8E8ED] bg-white">
-                          <table className="w-full min-w-[560px] text-left text-sm">
+                          <table className="w-full min-w-[760px] text-left text-sm">
                             <thead className="bg-[#F5F5F7] text-xs text-[#6E6E73]">
                               <tr>
                                 <th className="px-4 py-3 font-medium">Product</th>
-                                <th className="px-4 py-3 text-right font-medium">Qty</th>
+                                <th className="px-4 py-3 text-right font-medium">Ordered</th>
+                                <th className="px-4 py-3 text-right font-medium">Received</th>
+                                <th className="px-4 py-3 text-right font-medium">Remaining</th>
                                 <th className="px-4 py-3 text-right font-medium">Unit cost</th>
                                 <th className="px-4 py-3 text-right font-medium">Line total</th>
                               </tr>
@@ -754,6 +909,12 @@ export default function StockOrdersPage() {
                                     {item.ordered_quantity}
                                   </td>
                                   <td className="px-4 py-3 text-right tabular-nums">
+                                    {item.received_quantity}
+                                  </td>
+                                  <td className="px-4 py-3 text-right tabular-nums">
+                                    {item.remaining_quantity}
+                                  </td>
+                                  <td className="px-4 py-3 text-right tabular-nums">
                                     {formatCurrency(item.unit_cost)}
                                   </td>
                                   <td className="px-4 py-3 text-right font-medium tabular-nums">
@@ -766,7 +927,54 @@ export default function StockOrdersPage() {
                             </tbody>
                           </table>
                         </div>
-                        <div className="mt-4 flex justify-end">
+                        {order.receipts.length > 0 && (
+                          <section className="mt-5">
+                            <h3 className="text-sm font-semibold">Receipt history</h3>
+                            <div className="mt-2 divide-y divide-[#E8E8ED] rounded-lg border border-[#E8E8ED] bg-white">
+                              {order.receipts.map((receipt) => (
+                                <article key={receipt.id} className="px-4 py-3">
+                                  <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                                    <p className="text-sm font-medium">
+                                      {receipt.reference_number
+                                        ? `Receipt ${receipt.reference_number}`
+                                        : "Stock receipt"}
+                                    </p>
+                                    <p className="text-xs text-[#86868B]">
+                                      {formatDate(receipt.received_at)}
+                                    </p>
+                                  </div>
+                                  <ul className="mt-2 space-y-1 text-xs text-[#6E6E73]">
+                                    {receipt.items.map((receiptItem) => (
+                                      <li key={receiptItem.id}>
+                                        {order.items.find(
+                                          ({ id }) =>
+                                            id === receiptItem.stock_order_item_id,
+                                        )?.product.name ?? "Order item"}
+                                        {" · "}
+                                        {receiptItem.received_quantity} received
+                                      </li>
+                                    ))}
+                                  </ul>
+                                  {receipt.notes && (
+                                    <p className="mt-2 text-xs text-[#6E6E73]">
+                                      Notes: {receipt.notes}
+                                    </p>
+                                  )}
+                                </article>
+                              ))}
+                            </div>
+                          </section>
+                        )}
+                        <div className="mt-4 flex flex-wrap justify-end gap-3">
+                          {order.items.some(({ remaining_quantity }) => remaining_quantity > 0) && (
+                            <button
+                              type="button"
+                              onClick={() => openReceiveForm(order)}
+                              className="min-h-10 rounded-lg bg-[#1D1D1F] px-4 text-sm font-medium text-white hover:bg-[#3A3A3C]"
+                            >
+                              Receive items
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => {
@@ -787,6 +995,96 @@ export default function StockOrdersPage() {
           </section>
         </div>
       </main>
+      {receivingOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1D1D1F]/35 p-4">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="receive-order-title"
+            className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-6 shadow-[0_24px_80px_rgba(0,0,0,0.16)]"
+          >
+            <h2 id="receive-order-title" className="text-lg font-semibold">
+              Receive stock order
+            </h2>
+            <p className="mt-1 text-sm text-[#6E6E73]">
+              Enter the quantities received now. Remaining quantities can be received later.
+            </p>
+            <form onSubmit={receiveOrderItems} className="mt-5 space-y-4">
+              <div className="space-y-3">
+                {receivingOrder.items
+                  .filter(({ remaining_quantity }) => remaining_quantity > 0)
+                  .map((item) => (
+                    <label
+                      key={item.id}
+                      className="grid gap-1 text-sm sm:grid-cols-[minmax(0,1fr)_150px] sm:items-center"
+                    >
+                      <span>
+                        <span className="block font-medium">{item.product.name}</span>
+                        <span className="text-xs text-[#86868B]">
+                          {item.remaining_quantity} remaining
+                        </span>
+                      </span>
+                      <input
+                        type="number"
+                        min="1"
+                        max={item.remaining_quantity}
+                        step="1"
+                        value={receiptQuantities[item.id] ?? ""}
+                        onChange={(event) => {
+                          setReceiptQuantities((current) => ({
+                            ...current,
+                            [item.id]: event.target.value,
+                          }));
+                          setReceiptIdempotencyKey(crypto.randomUUID());
+                        }}
+                        aria-label={`Quantity received for ${item.product.name}`}
+                        placeholder="Quantity received"
+                        className="min-h-10 rounded-lg border border-[#D2D2D7] px-3 text-sm outline-none focus:border-[#1D1D1F] focus:ring-2 focus:ring-[#1D1D1F]/10"
+                      />
+                    </label>
+                  ))}
+              </div>
+              <label className="block text-sm">
+                <span className="text-[#6E6E73]">Notes (optional)</span>
+                <textarea
+                  value={receiptNotes}
+                  onChange={(event) => {
+                    setReceiptNotes(event.target.value);
+                    setReceiptIdempotencyKey(crypto.randomUUID());
+                  }}
+                  rows={3}
+                  className="mt-1.5 w-full rounded-lg border border-[#D2D2D7] px-3 py-2 text-sm outline-none focus:border-[#1D1D1F] focus:ring-2 focus:ring-[#1D1D1F]/10"
+                />
+              </label>
+              {receiptError && (
+                <p
+                  role="alert"
+                  className="rounded-lg bg-[#FCE8E8] px-4 py-3 text-sm text-[#9A3030]"
+                >
+                  {receiptError}
+                </p>
+              )}
+              <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+                <button
+                  type="button"
+                  onClick={() => setReceivingOrder(null)}
+                  disabled={isReceiving}
+                  className="min-h-10 rounded-lg border border-[#D2D2D7] px-4 text-sm font-medium hover:bg-[#F8F8F9] disabled:opacity-60"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isReceiving}
+                  className="min-h-10 rounded-lg bg-[#1D1D1F] px-4 text-sm font-medium text-white hover:bg-[#3A3A3C] disabled:opacity-60"
+                >
+                  {isReceiving ? "Recording receipt…" : "Record receipt"}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
       {pendingDeactivation && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1D1D1F]/35 p-4">
           <section
