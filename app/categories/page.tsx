@@ -19,7 +19,7 @@ const navigationItems = [
   { label: "Courses", href: "/courses" },
   { label: "Sizes", href: "/sizes" },
   { label: "Stock Orders", href: "/stock-orders" },
-  { label: "Sales / Releases", href: "/sales" },
+  { label: "Sales / Releases", href: "/sales/release" },
 ] as const;
 
 export default function CategoriesPage() {

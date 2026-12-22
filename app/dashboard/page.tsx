@@ -15,7 +15,7 @@ const navigationItems = [
   { label: "Courses", href: "/courses", icon: "courses" },
   { label: "Sizes", href: "/sizes", icon: "sizes" },
   { label: "Stock Orders", href: "/stock-orders", icon: "orders" },
-  { label: "Sales / Releases", href: "/sales", icon: "sales" },
+  { label: "Sales / Releases", href: "/sales/release", icon: "sales" },
 ] as const;
 
 type IconName = (typeof navigationItems)[number]["icon"];
