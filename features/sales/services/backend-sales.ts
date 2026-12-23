@@ -85,6 +85,32 @@ export type BackendSalesOrder = {
   items: BackendSalesOrderItem[];
 };
 
+export type BackendSalesStudent = {
+  student_id: number;
+  course_id: number;
+  last_name: string;
+  first_name: string;
+  middle_initial: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type BackendSalesOrderUser = {
+  id: string;
+  email: string;
+  display_name: string;
+  avatar_url: string | null;
+};
+
+export type BackendSalesOrderDetail = BackendSalesOrder & {
+  created_at: string;
+  updated_at: string;
+  paid_at: string | null;
+  released_at: string | null;
+  student: BackendSalesStudent;
+  creator: BackendSalesOrderUser;
+};
+
 export class BackendSalesError extends Error {
   constructor(
     readonly status: 404 | 409 | 422 | 500,
@@ -204,6 +230,46 @@ function isSalesOrder(value: unknown): value is BackendSalesOrder {
     typeof value.fulfillment_status === "string" &&
     Array.isArray(value.items) &&
     value.items.every(isSalesOrderItem)
+  );
+}
+
+function isSalesStudent(value: unknown): value is BackendSalesStudent {
+  return (
+    isRecord(value) &&
+    typeof value.student_id === "number" &&
+    Number.isInteger(value.student_id) &&
+    typeof value.course_id === "number" &&
+    Number.isInteger(value.course_id) &&
+    typeof value.last_name === "string" &&
+    typeof value.first_name === "string" &&
+    (typeof value.middle_initial === "string" ||
+      value.middle_initial === null) &&
+    typeof value.created_at === "string" &&
+    typeof value.updated_at === "string"
+  );
+}
+
+function isSalesOrderUser(value: unknown): value is BackendSalesOrderUser {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    typeof value.email === "string" &&
+    typeof value.display_name === "string" &&
+    (typeof value.avatar_url === "string" || value.avatar_url === null)
+  );
+}
+
+function isSalesOrderDetail(value: unknown): value is BackendSalesOrderDetail {
+  if (!isRecord(value) || !isSalesOrder(value)) return false;
+  const detail = value as Record<string, unknown>;
+  return (
+    typeof detail.created_at === "string" &&
+    typeof detail.updated_at === "string" &&
+    (typeof detail.paid_at === "string" || detail.paid_at === null) &&
+    (typeof detail.released_at === "string" ||
+      detail.released_at === null) &&
+    isSalesStudent(detail.student) &&
+    isSalesOrderUser(detail.creator)
   );
 }
 
@@ -328,6 +394,25 @@ export async function loadSalesProductsWithBackend(
     throw new BackendAuthorizationError("rejected");
   }
   return products;
+}
+
+export async function loadSalesOrdersWithBackend(
+  accessToken: string,
+): Promise<BackendSalesOrderDetail[]> {
+  const response = await requestSalesBackend(
+    "/sales-orders/list-sales-order",
+    "GET",
+    accessToken,
+  );
+  if (!response.ok) {
+    throw await parseSalesError(response, "Sales orders could not be loaded.");
+  }
+
+  const orders = await parseJson(response);
+  if (!Array.isArray(orders) || !orders.every(isSalesOrderDetail)) {
+    throw new BackendAuthorizationError("rejected");
+  }
+  return orders;
 }
 
 export async function createSalesOrderWithBackend(
